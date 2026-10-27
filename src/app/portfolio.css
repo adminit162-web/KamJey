@@ -790,3 +790,23 @@
   .management-split { margin-top: -14px; }
   .management-split-cards { grid-template-columns: 1fr; }
 }
+
+.portfolio-month-payment .interest-breakdown {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 8px;
+  min-width: 0;
+}
+.portfolio-month-payment .interest-breakdown small,
+.portfolio-month-payment .interest-total {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.portfolio-month-payment .interest-overdue strong,
+.portfolio-month-payment .interest-overdue small {
+  color: #b83d32;
+}
+.portfolio-month-payment .interest-total {
+  padding-top: 6px;
+  border-top: 1px solid #edf1f4;
+}
