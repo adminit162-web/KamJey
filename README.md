@@ -51,3 +51,5 @@ Administrators can open Settings and send a timestamped JSON snapshot to `TELEGR
 
 ### Adjusting payment splits
 Apply `db/migrations/20260911_payment_split.sql` (also included in `db/schema.sql`) before deploying. The payment form defaults to automatic allocation. “Adjust split” permits an explicit interest portion, covering accrued interest first and then the upcoming installment. Early payments retain their actual receipt date and store the upcoming due date and credit. When an early payment also reduces principal, the upcoming installment retains its pre-payment amount; following installments use the reduced principal. Editing an adjusted payment retains its interest portion; delete and re-record to change that portion. Existing closed-period edit/delete restrictions remain in place.
+
+Apply `db/migrations/20261214_payment_interest_month.sql` before deploying installment-month tracking. Each payment now records its actual received date separately from the interest month it covers. Payments must cover the oldest unpaid month, one month per payment; older payment records have no installment month and need review.

@@ -12,7 +12,7 @@ type Context = { params: Promise<{ id: string; paymentId: string }> };
 
 function responseStatus(message: string) {
   if (message.includes("not found")) return 404;
-  if (message.includes("Only") || message.includes("closed") || message.includes("between") || message.includes("earlier") || message.includes("depends") || message.includes("exceed")) return 400;
+  if (message.includes("Only") || message.includes("closed") || message.includes("between") || message.includes("earlier") || message.includes("depends") || message.includes("exceed") || message.includes("one month's interest")) return 400;
   return 503;
 }
 
@@ -22,10 +22,11 @@ export async function PATCH(request: NextRequest, context: Context) {
     const body = await request.json();
     const amount = cents(Number(body.amount));
     const paidAt = String(body.paidAt || "");
+    const interestMonth = String(body.interestMonth || "");
     const method = String(body.method || "").trim().slice(0, 60) || null;
     const note = String(body.note || "").trim().slice(0, 240) || null;
     const today = cambodiaToday();
-    if (!validId(id) || !validId(paymentId) || !Number.isFinite(amount) || amount <= 0 || !validDate(paidAt) || paidAt > today) {
+    if (!validId(id) || !validId(paymentId) || !Number.isFinite(amount) || amount <= 0 || !validDate(paidAt) || paidAt > today || !/^\d{4}-(0[1-9]|1[0-2])$/.test(interestMonth)) {
       return NextResponse.json({ error: "Please provide a valid amount and date." }, { status: 400 });
     }
 
@@ -53,13 +54,15 @@ export async function PATCH(request: NextRequest, context: Context) {
       const upcoming = paidAt < periodEnd ? Math.max(0, cents(restoredPrincipal * Number(loan.monthly_interest_rate) / 100 + restoredAdjustment)) : 0;
       // Existing adjusted payments retain the explicit interest portion when edited.
       const split = allocatePayment(amount, restoredPrincipal, restoredInterest, upcoming, Number(loan.monthly_interest_rate), payment.split_adjusted ? Number(payment.interest_amount) : undefined);
+      const oneMonthInterest = cents(restoredPrincipal * Number(loan.monthly_interest_rate) / 100);
+      if (split.interest > oneMonthInterest + 0.005) throw new Error("Record one month's interest at a time.");
       const interestAmount = split.interest;
       const principalAmount = split.principalAmount;
       const currentPrincipal = cents(restoredPrincipal - principalAmount);
       const accruedInterest = split.accruedAfter;
       const interestDueSince = oldestUnpaidDueDate(accruedInterest, cents(restoredPrincipal * Number(loan.monthly_interest_rate) / 100), sqlDate(loan.next_payment_date), Number(loan.payment_day), sqlDate(loan.first_due));
 
-      const [record] = await transaction`update payments set early_interest_amount = ${split.earlyInterest}, early_interest_due_date = ${split.earlyInterest > 0 ? periodEnd : null}::date, interest_adjustment_delta = ${split.adjustmentDelta}, amount = ${amount}, interest_amount = ${interestAmount}, principal_amount = ${principalAmount}, paid_at = ${paidAt}, method = ${method}, note = ${note} where id = ${paymentId}::uuid returning id, amount, interest_amount, principal_amount, paid_at, method, note`;
+      const [record] = await transaction`update payments set early_interest_amount = ${split.earlyInterest}, early_interest_due_date = ${split.earlyInterest > 0 ? periodEnd : null}::date, interest_adjustment_delta = ${split.adjustmentDelta}, amount = ${amount}, interest_amount = ${interestAmount}, principal_amount = ${principalAmount}, paid_at = ${paidAt}, interest_month = ${interestAmount > 0 ? `${interestMonth}-01` : null}::date, method = ${method}, note = ${note} where id = ${paymentId}::uuid returning id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note`;
       await transaction`update loans set next_interest_adjustment = ${restoredAdjustment - split.adjustmentDelta}, current_principal = ${currentPrincipal}, accrued_interest = ${accruedInterest}, interest_due_since = ${interestDueSince}::date, status = case when ${currentPrincipal}::numeric = 0 and ${accruedInterest}::numeric = 0 then 'paid' else 'active' end where id = ${id}::uuid`;
       return record;
     });

@@ -37,6 +37,7 @@ create table if not exists payments (
   interest_amount numeric(14,2) not null default 0 check (interest_amount >= 0),
   principal_amount numeric(14,2) not null default 0 check (principal_amount >= 0),
   paid_at date not null default current_date,
+  interest_month date,
   method text,
   note text,
   created_at timestamptz not null default now()
@@ -135,6 +136,7 @@ alter table loans alter column payment_day set not null;
 
 alter table payments add column if not exists interest_amount numeric(14,2) not null default 0;
 alter table payments add column if not exists principal_amount numeric(14,2) not null default 0;
+alter table payments add column if not exists interest_month date;
 
 create table if not exists loan_topups (
   id uuid primary key default gen_random_uuid(), loan_id uuid not null references loans(id) on delete cascade,
