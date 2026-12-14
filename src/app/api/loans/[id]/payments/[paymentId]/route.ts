@@ -43,6 +43,34 @@ function responseStatus(message: string) {
   return 503;
 }
 
+export async function GET(request: NextRequest, context: Context) {
+  try {
+    const { id, paymentId } = await context.params;
+    const paidAt = request.nextUrl.searchParams.get("paidAt") || "";
+    if (!validId(id) || !validId(paymentId) || !validDate(paidAt)) return NextResponse.json({ error: "Invalid payment date." }, { status: 400 });
+
+    const expectedMonth = await db().begin(async (transaction) => {
+      const [loan] = await transaction`select principal, monthly_interest_rate, start_date::text as start_date, payment_day from loans where id = ${id}::uuid`;
+      const payments = await transaction`select id, amount, interest_amount, principal_amount, paid_at::text as paid_at, created_at::text as created_at, split_adjusted, early_interest_amount, interest_adjustment_delta from payments where loan_id = ${id}::uuid order by paid_at, created_at` as PaymentRow[];
+      const payment = payments.find((row) => row.id === paymentId);
+      if (!loan || !payment) throw new Error("Payment not found.");
+      const events = paymentEvents(payments.filter((row) => row.id !== paymentId), await transaction`select amount, partial_interest, topped_up_at::text as topped_up_at, created_at::text as created_at from loan_topups where loan_id = ${id}::uuid order by topped_up_at, created_at` as TopupRow[]);
+      const beforeEvent = events.filter((event) => event.date < paidAt || (event.date === paidAt && event.createdAt < payment.created_at));
+      const beforeState = rebuildLoanLedger({
+        principal: Number(loan.principal), rate: Number(loan.monthly_interest_rate), startDate: String(loan.start_date),
+        paymentDay: Number(loan.payment_day), events: beforeEvent, asOf: paidAt,
+      });
+      const dueDate = beforeState.interestDueSince || beforeState.nextPaymentDate;
+      const [year, month] = dueDate.slice(0, 10).split("-").map(Number);
+      return new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
+    });
+    return NextResponse.json({ expectedMonth });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unable to check the unpaid month.";
+    return NextResponse.json({ error: message }, { status: responseStatus(message) });
+  }
+}
+
 export async function PATCH(request: NextRequest, context: Context) {
   try {
     const { id, paymentId } = await context.params;
