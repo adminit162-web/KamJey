@@ -510,6 +510,40 @@
 .analytics-kpis .metric { min-height: 0; padding: 15px 17px; }
 .analytics-kpis .metric>strong { margin: 8px 0; font-size: 22px; }
 
+.analytics-card-link { display:block; color:inherit; text-decoration:none; cursor:pointer; transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease; }
+.analytics-card-link:hover { border-color:#b8cbd7; box-shadow:0 8px 22px #203c5012; transform:translateY(-1px); }
+.analytics-card-link:focus-visible,.metric-link:focus-visible { outline:3px solid #3b82f6; outline-offset:3px; }
+.analytics-view-link { display:block; margin-top:12px; color:#426581; font-size:11px; font-weight:700; text-align:right; }
+.analytics-card-link .donut-card-body { margin-bottom:0; }
+.analytics-kpis .metric-link { display:block; color:inherit; text-decoration:none; transition:border-color .15s ease,box-shadow .15s ease; }
+.analytics-kpis .metric-link:hover { border-color:#b8cbd7; box-shadow:0 6px 16px #203c5012; }
+.analytics-kpis .metric-link .metric-bottom { gap:8px; }
+.monthly-detail-toolbar { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:0 0 18px; }
+.monthly-detail-toolbar .text-button { text-decoration:none; }
+.monthly-detail-toolbar label { display:flex; align-items:center; gap:10px; color:#627181; font-size:13px; font-weight:600; }
+.monthly-detail-toolbar select { border:1px solid #d5e0e7; border-radius:9px; background:#fff; color:#263e53; padding:10px 13px; font:inherit; }
+.report-detail-summary { display:flex; align-items:stretch; gap:12px; margin:0 0 16px; }
+.report-detail-summary>span,.report-detail-summary>a { flex:1; padding:15px 17px; border:1px solid #dce4e9; border-radius:11px; background:#fff; color:#637382; font-size:12px; text-decoration:none; }
+.report-detail-summary strong { display:block; margin-top:6px; color:#20394e; font-size:19px; }
+.report-detail-summary>a { display:flex; align-items:center; justify-content:center; color:#315a76; font-weight:700; }
+.report-warning { margin:0 0 15px; padding:13px 15px; border:1px solid #f0d3a3; border-radius:10px; background:#fff8e9; color:#805619; font-size:13px; line-height:1.5; }
+.report-data-card { overflow-x:auto; }
+.report-data-row { display:grid; align-items:center; gap:13px; padding:13px 16px; border-top:1px solid #e7ecef; color:#506170; font-size:12px; }
+.report-data-row:first-child { border-top:0; }
+.report-data-row strong { color:#20384d; }
+.report-data-head { background:#f7f9fa; color:#596b7a; font-size:10px; font-weight:700; letter-spacing:.03em; text-transform:uppercase; }
+.payments-detail-grid { grid-template-columns:.7fr .75fr 1.2fr .7fr .65fr .65fr 1fr .7fr; min-width:1000px; }
+.status-detail-grid { grid-template-columns:.75fr 1.15fr 1fr .75fr .8fr .8fr .8fr; min-width:900px; }
+.balance-detail-grid { grid-template-columns:.75fr 1.1fr .9fr .9fr .9fr .9fr; min-width:800px; }
+.expected-detail-grid { grid-template-columns:.75fr 1.1fr .9fr .65fr .85fr .9fr; min-width:750px; }
+.funds-detail-grid { grid-template-columns:.8fr .75fr 1.1fr 1fr .8fr; min-width:650px; }
+.missing-month-value { display:block; color:#b44d38; font-size:11px; }
+.month-assignment-editor { display:flex; flex-direction:column; gap:6px; margin-top:7px; }
+.month-assignment-editor input { min-width:135px; border:1px solid #d4dfe6; border-radius:7px; padding:6px 8px; color:#344b60; font:inherit; }
+.month-assignment-editor button { width:max-content; border:1px solid #bfd0db; border-radius:7px; padding:6px 9px; background:#f4f8fa; color:#315a76; font:700 11px inherit; cursor:pointer; }
+.month-assignment-editor button:disabled { opacity:.6; cursor:wait; }
+@media(max-width:700px) { .monthly-detail-toolbar,.report-detail-summary { align-items:stretch; flex-direction:column; } .monthly-detail-toolbar label { align-items:stretch; flex-direction:column; } .report-detail-summary>a { min-height:54px; } }
+
 @media(max-width:1250px) {
   .analytics-grid { grid-template-columns: 1fr 1fr; }
   .analytics-kpis { grid-column: 1/-1; grid-template-columns: repeat(3, 1fr); grid-template-rows: auto; }

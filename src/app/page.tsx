@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useLanguage } from "./language-provider";
 
 type LoanStatus = "Due soon" | "Active" | "Overdue" | "Paid";
@@ -129,9 +130,20 @@ export default function Home() {
   const pdfBusyRef = useRef(false);
   const [pdfError, setPdfError] = useState("");
 
-  const monthOptions = useMemo(() => Array.from({ length: 12 }, (_, index) => shiftMonth(localMonth(), -index)), []);
+  const monthOptions = useMemo(() => {
+    const earliest = loans.length ? loans.reduce((month, loan) => loan.start.slice(0, 7) < month ? loan.start.slice(0, 7) : month, localMonth()) : shiftMonth(localMonth(), -11);
+    const [startYear, startMonth] = earliest.split("-").map(Number);
+    const [currentYear, currentMonth] = localMonth().split("-").map(Number);
+    const count = Math.max(1, (currentYear - startYear) * 12 + currentMonth - startMonth + 1);
+    return Array.from({ length: count }, (_, index) => shiftMonth(localMonth(), -index));
+  }, [loans]);
   const selectedMonthLabel = readableMonth(`${selectedMonth}-01`, locale);
   const selectedMonthIndex = monthOptions.indexOf(selectedMonth);
+
+  useEffect(() => {
+    const queryMonth = new URLSearchParams(window.location.search).get("month");
+    if (queryMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(queryMonth)) setSelectedMonth(queryMonth);
+  }, []);
 
   const loadLoans = useCallback(async () => {
     const loaded = await fetchLoans(selectedMonth);
@@ -407,11 +419,11 @@ export default function Home() {
   }
 
   return <main className="dashboard-page"><header><div><p className="eyebrow">{t("Loan management")}</p><h1>{t("Welcome to KamJey.")}</h1></div><button onClick={() => setShowForm(true)} className="primary-button"><span>＋</span> {t("New loan")}</button></header>
-      <section className="dashboard-report-bar"><div><span>{t("Monthly overview")}</span><strong>{selectedMonthLabel}</strong><small>{t("Data through {date}", { date: reportDateLabel })}</small></div><div className="portfolio-period dashboard-period" aria-label={t("Report month")}><button type="button" onClick={() => selectedMonthIndex < monthOptions.length - 1 && setSelectedMonth(monthOptions[selectedMonthIndex + 1])} disabled={selectedMonthIndex === monthOptions.length - 1} aria-label={t("Previous month")}>‹</button><label><span>{t("Report month")}</span><select value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{monthOptions.map((month) => <option key={month} value={month}>{readableMonth(`${month}-01`, locale)}</option>)}</select></label><button type="button" onClick={() => selectedMonthIndex > 0 && setSelectedMonth(monthOptions[selectedMonthIndex - 1])} disabled={selectedMonthIndex === 0} aria-label={t("Next month")}>›</button>{selectedMonth !== monthOptions[0] && <button type="button" className="portfolio-current-month" onClick={() => setSelectedMonth(monthOptions[0])}>{t("Current month")}</button>}</div></section>
+      <section className="dashboard-report-bar"><div><span>{t("Monthly overview")}</span><strong>{selectedMonthLabel}</strong><small>{t("Data through {date}", { date: reportDateLabel })}</small></div><div className="portfolio-period dashboard-period" aria-label={t("Report month")}><button type="button" onClick={() => selectedMonthIndex < monthOptions.length - 1 && setSelectedMonth(shiftMonth(selectedMonth, -1))} disabled={selectedMonthIndex === monthOptions.length - 1} aria-label={t("Previous month")}>‹</button><label><span>{t("Report month")}</span><select value={selectedMonth} onChange={(event) => { setSelectedMonth(event.target.value); window.history.replaceState(null, "", `/?month=${event.target.value}`); }}>{monthOptions.map((month) => <option key={month} value={month}>{readableMonth(`${month}-01`, locale)}</option>)}</select></label><button type="button" onClick={() => selectedMonthIndex > 0 && setSelectedMonth(shiftMonth(selectedMonth, 1))} disabled={selectedMonthIndex === 0} aria-label={t("Next month")}>›</button>{selectedMonth !== monthOptions[0] && <button type="button" className="portfolio-current-month" onClick={() => { setSelectedMonth(monthOptions[0]); window.history.replaceState(null, "", "/"); }}>{t("Current month")}</button>}</div></section>
       <div className="analytics-grid">
-        <ReceivableCard title={t("Collected in {month}", { month: selectedMonthLabel })} copy={t("Payments recorded during this month.")} totalLabel={t("Total received")} total={money(totals.received)} principalLabel={t("Principal collected")} principal={money(totals.principalReceived)} interestLabel={t("Interest collected")} interest={money(totals.interestReceived)}/>
-        <DonutCard title={t("Payment status in {month}", { month: selectedMonthLabel })} copy={t("Status as of {date}", { date: reportDateLabel })} centerLabel={t("Loans in month")} centerValue={String(monthlyLoans.length)} segments={[{ label: t("Paid this month"), value: totals.statuses.paid, color: "#3f8b68" }, { label: t("Partly paid"), value: totals.statuses.partlyPaid, color: "#c2410c" }, { label: t("Unpaid"), value: totals.statuses.unpaid, color: "#d95f4f" }, { label: t("Not due yet"), value: totals.statuses.notDue, color: "#e4a03c" }, { label: t("Paid off"), value: totals.statuses.paidOff, color: "#7890a3" }]}/>
-        <div className="analytics-kpis"><Metric label={t("Closing principal")} value={money(totals.closingPrincipal)} detail={t("As of {date}", { date: reportDateLabel })}/><Metric label={t("Expected interest in {month}", { month: selectedMonthLabel })} value={money(totals.expectedInterest)} detail={t("Based on opening balances")}/><Metric label={t("Funds issued in {month}", { month: selectedMonthLabel })} value={money(totals.fundsIssued)} detail={t("{count} new loan(s)", { count: totals.newLoans })}/></div>
+        <ReceivableCard href={`/reports/${selectedMonth}/collected`} title={t("Collected in {month}", { month: selectedMonthLabel })} copy={t("Payments recorded during this month.")} totalLabel={t("Total received")} total={money(totals.received)} principalLabel={t("Principal collected")} principal={money(totals.principalReceived)} interestLabel={t("Interest collected")} interest={money(totals.interestReceived)}/>
+        <DonutCard href={`/reports/${selectedMonth}/status`} title={t("Payment status in {month}", { month: selectedMonthLabel })} copy={t("Status as of {date}", { date: reportDateLabel })} centerLabel={t("Loans in month")} centerValue={String(monthlyLoans.length)} segments={[{ label: t("Paid this month"), value: totals.statuses.paid, color: "#3f8b68" }, { label: t("Partly paid"), value: totals.statuses.partlyPaid, color: "#c2410c" }, { label: t("Unpaid"), value: totals.statuses.unpaid, color: "#d95f4f" }, { label: t("Not due yet"), value: totals.statuses.notDue, color: "#e4a03c" }, { label: t("Paid off"), value: totals.statuses.paidOff, color: "#7890a3" }]}/>
+        <div className="analytics-kpis"><Metric href={`/reports/${selectedMonth}/closing-principal`} label={t("Closing principal")} value={money(totals.closingPrincipal)} detail={t("As of {date}", { date: reportDateLabel })}/><Metric href={`/reports/${selectedMonth}/expected-interest`} label={t("Expected interest in {month}", { month: selectedMonthLabel })} value={money(totals.expectedInterest)} detail={t("Based on opening balances")}/><Metric href={`/reports/${selectedMonth}/funds-issued`} label={t("Funds issued in {month}", { month: selectedMonthLabel })} value={money(totals.fundsIssued)} detail={t("{count} new loan(s)", { count: totals.newLoans })}/></div>
       </div>
       <section className="management-split" aria-label={t("Loans by management")}><div className="donut-card-heading"><h2>{t("Loans by management")}</h2><p>{t("Principal lent out as of {date}. Click a name to show only their loans.", { date: reportDateLabel })}</p></div><div className="management-split-cards">{managementTotals.map((item) => <button type="button" key={item.management} className={managementFilter === item.management ? "active" : ""} aria-pressed={managementFilter === item.management} onClick={() => setManagementFilter(managementFilter === item.management ? "All management" : item.management)}><span className="management-name">{item.management}<small>{t("{count} active loans", { count: item.loans })}</small></span><strong>{money(item.principal)}</strong><span className="management-share" aria-hidden="true"><i style={{ width: `${item.share}%` }}/></span><span className="management-details"><span>{t("{share}% of all principal", { share: item.share })}</span><span>{t("Interest collected")}: <b>{money(item.interest)}</b></span></span></button>)}</div></section>
       <div className="section-heading portfolio-heading"><div><h2>{t("Loan activity in {month}", { month: selectedMonthLabel })}</h2><p>{t("Opening balances, payments and closing balances for the selected month.")}</p></div><span>{t("{shown} of {total} loans", { shown: visibleLoans.length, total: monthlyLoans.length })}</span></div>
@@ -463,14 +475,14 @@ export default function Home() {
 
 function Modal({ children, close, wide = false }: { children: React.ReactNode; close: () => void; wide?: boolean }) { return <div className="modal-backdrop" onMouseDown={close}><div className={`modal ${wide ? "modal-wide" : ""}`} onMouseDown={(event) => event.stopPropagation()}>{children}</div></div>; }
 function ModalTitle({ eyebrow, title, close }: { eyebrow: string; title: string; close: () => void }) { return <div className="modal-title"><div><p className="eyebrow">{eyebrow}</p><h2>{title}</h2></div><button type="button" onClick={close}>×</button></div>; }
-function Metric({ label, value, detail, alert = false }: { label: string; value: string; detail: string; alert?: boolean }) { return <article className="metric"><div className="metric-top"><span>{label}</span></div><strong>{value}</strong><div className="metric-bottom"><span className={alert ? "warning-dot" : ""}>{detail}</span></div></article>; }
+function Metric({ href, label, value, detail, alert = false }: { href: string; label: string; value: string; detail: string; alert?: boolean }) { return <Link href={href} className="metric metric-link"><div className="metric-top"><span>{label}</span></div><strong>{value}</strong><div className="metric-bottom"><span className={alert ? "warning-dot" : ""}>{detail}</span><span aria-hidden="true">↗</span></div></Link>; }
 
-function ReceivableCard({ title, copy, totalLabel, total, principalLabel, principal, interestLabel, interest }: { title: string; copy: string; totalLabel: string; total: string; principalLabel: string; principal: string; interestLabel: string; interest: string }) {
-  return <article className="receivable-card"><div className="donut-card-heading"><h2>{title}</h2><p>{copy}</p></div><div className="receivable-total"><span>{totalLabel}</span><strong>{total}</strong></div><div className="receivable-breakdown"><div><i className="principal-dot"/><span>{principalLabel}</span><strong>{principal}</strong></div><div><i className="interest-dot"/><span>{interestLabel}</span><strong>{interest}</strong></div></div></article>;
+function ReceivableCard({ href, title, copy, totalLabel, total, principalLabel, principal, interestLabel, interest }: { href: string; title: string; copy: string; totalLabel: string; total: string; principalLabel: string; principal: string; interestLabel: string; interest: string }) {
+  return <Link href={href} className="receivable-card analytics-card-link"><div className="donut-card-heading"><h2>{title}</h2><p>{copy}</p></div><div className="receivable-total"><span>{totalLabel}</span><strong>{total}</strong></div><div className="receivable-breakdown"><div><i className="principal-dot"/><span>{principalLabel}</span><strong>{principal}</strong></div><div><i className="interest-dot"/><span>{interestLabel}</span><strong>{interest}</strong></div></div><span className="analytics-view-link">↗ View details</span></Link>;
 }
 
 type DonutSegment = { label: string; value: number; color: string; displayValue?: string };
-function DonutCard({ title, copy, centerLabel, centerValue, segments }: { title: string; copy: string; centerLabel: string; centerValue: string; segments: DonutSegment[] }) {
+function DonutCard({ href, title, copy, centerLabel, centerValue, segments }: { href: string; title: string; copy: string; centerLabel: string; centerValue: string; segments: DonutSegment[] }) {
   const total = segments.reduce((sum, segment) => sum + segment.value, 0);
   const stops = segments.filter((segment) => segment.value > 0).reduce<{ items: string[]; position: number }>((result, segment) => {
     const end = result.position + (total ? segment.value / total * 100 : 0);
@@ -478,5 +490,5 @@ function DonutCard({ title, copy, centerLabel, centerValue, segments }: { title:
   }, { items: [], position: 0 }).items;
   const background = stops.length ? `conic-gradient(${stops.join(", ")})` : "#e7edf1";
   const description = segments.map((segment) => `${segment.label}: ${segment.displayValue ?? segment.value}`).join(", ");
-  return <article className="donut-card"><div className="donut-card-heading"><div><h2>{title}</h2><p>{copy}</p></div></div><div className="donut-card-body"><div className="donut-chart" style={{ background }} role="img" aria-label={description}><div className="donut-center"><strong>{centerValue}</strong><span>{centerLabel}</span></div></div><div className="donut-legend">{segments.map((segment) => <div key={segment.label}><i style={{ background: segment.color }}/><span>{segment.label}</span><strong>{segment.displayValue ?? segment.value}</strong></div>)}</div></div></article>;
+  return <Link href={href} className="donut-card analytics-card-link"><div className="donut-card-heading"><div><h2>{title}</h2><p>{copy}</p></div></div><div className="donut-card-body"><div className="donut-chart" style={{ background }} role="img" aria-label={description}><div className="donut-center"><strong>{centerValue}</strong><span>{centerLabel}</span></div></div><div className="donut-legend">{segments.map((segment) => <div key={segment.label}><i style={{ background: segment.color }}/><span>{segment.label}</span><strong>{segment.displayValue ?? segment.value}</strong></div>)}</div></div><span className="analytics-view-link">↗ View details</span></Link>;
 }
