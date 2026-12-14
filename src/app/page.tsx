@@ -418,7 +418,7 @@ export default function Home() {
           const statusClass = loan.monthlyStatus === "Paid this month" ? "paid-month" : loan.monthlyStatus === "Partly paid" ? "partly-paid" : loan.monthlyStatus === "Paid off" ? "paid" : loan.monthlyStatus === "Unpaid" ? "overdue" : "not-due";
           const statusDetail = loan.monthlyStatus === "Partly paid" ? (loan.interestOwedNow ? t("{amount} interest still owed", { amount: money(loan.interestStillOwed) }) : t("{amount} interest still due {date}", { amount: money(loan.interestStillOwed), date: displayDate(loan.nextPayment) }))
             : loan.monthlyStatus === "Paid this month" ? t("Payment received on {date}", { date: displayDate(loan.latestInterestPaymentDate || loan.latestPeriodPaymentDate || reportDate) })
-            : loan.periodUnallocatedInterest > 0 && loan.latestPeriodPaymentDate ? t("Payment received {date}; covered month not recorded", { date: displayDate(loan.latestPeriodPaymentDate) })
+            : loan.periodUnallocatedInterest > 0 && loan.latestPeriodPaymentDate ? t("Received {date}; interest month not recorded", { date: displayDate(loan.latestPeriodPaymentDate) })
             : t("Due {date}", { date: displayDate(dueDate) });
           const nextDue = nextPaymentDue(loan);
           const principalInterest = Math.round(loan.periodClosingPrincipal * loan.rate) / 100;
