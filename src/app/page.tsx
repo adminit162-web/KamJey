@@ -168,10 +168,10 @@ export default function Home() {
     const earlyRemainder = selectedMonth === localMonth() && loan.nextPayment.slice(0, 10) > reportDate && loan.nextPayment.slice(0, 7) === selectedMonth && loan.nextInterestAdjustment < 0 && loan.periodInterestPaid > 0 ? scheduledInterest(loan) : 0;
     const interestStillOwed = owedNow > 0 ? owedNow : earlyRemainder;
     const dueThisMonth = firstDueDate <= reportDate && periodDueDate <= reportDate;
-    // In the current month, interest owed today decides the status, so older unpaid months
-    // show as unpaid and interest prepaid last month shows as paid.
+    // Report collections in the calendar month received. Do not infer that a due installment
+    // was paid just because early interest has already been prepaid for a later due date.
     const monthlyStatus: MonthlyStatus = paidOffInPeriod ? "Paid off"
-      : selectedMonth === localMonth() ? (owedNow > 0 ? (loan.periodPaid > 0 ? "Partly paid" : "Unpaid") : loan.periodPaid > 0 ? (earlyRemainder > 0 ? "Partly paid" : "Paid this month") : dueThisMonth ? "Paid this month" : "Not due yet")
+      : selectedMonth === localMonth() ? (owedNow > 0 ? (loan.periodPaid > 0 ? "Partly paid" : "Unpaid") : loan.periodPaid > 0 ? (earlyRemainder > 0 ? "Partly paid" : "Paid this month") : dueThisMonth ? "Unpaid" : "Not due yet")
       : loan.periodPaid > 0 ? "Paid this month" : dueThisMonth ? "Unpaid" : "Not due yet";
     return { ...loan, monthlyStatus, periodDueDate, newInPeriod, interestStillOwed, interestOwedNow: owedNow > 0, unpaidMonths: selectedMonth === localMonth() ? unpaidInterestMonths(loan, reportDate) : 0 };
   });
