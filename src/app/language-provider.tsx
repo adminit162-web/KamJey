@@ -14,6 +14,7 @@ const km: Record<string, string> = {
   "Total interest by {date}: {amount}": "ការប្រាក់សរុបត្រឹមថ្ងៃទី {date}៖ {amount}",
   "Change interest / principal amount": "ប្ដូរចំនួនការប្រាក់ / ប្រាក់ដើម",
   "Interest for month": "ការប្រាក់សម្រាប់ខែ",
+  "Payment date records when money was received; interest month records which month it covers.": "ថ្ងៃទូទាត់ជាថ្ងៃដែលបានទទួលប្រាក់។ ខែការប្រាក់ជាខែដែលការទូទាត់នេះគ្របដណ្តប់។",
   "Payment received on {date}": "បានទទួលការទូទាត់នៅថ្ងៃទី {date}",
   "Received {date}; interest month not recorded": "ទទួលថ្ងៃទី {date} · មិនបានកត់ខែការប្រាក់",
   "Record one interest month per payment. Pay older months first.": "កត់ត្រាការប្រាក់មួយខែក្នុងមួយការទូទាត់។ បង់ខែចាស់ជាមុនសិន។",
