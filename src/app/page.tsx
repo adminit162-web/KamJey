@@ -61,15 +61,6 @@ const unpaidInterestMonths = (loan: Loan, onDate: string) => {
   return months;
 };
 const projectedInterest = (loan: Loan, paymentDate: string) => { let interest = loan.accruedInterest; let anniversary = loan.nextPayment.slice(0, 10); let adjustment = loan.nextInterestAdjustment; let cycles = 0; while (anniversary <= paymentDate && cycles < 1200) { interest = Math.max(0, Math.round((interest + Math.max(0, Math.round((loan.currentPrincipal * loan.rate / 100 + adjustment) * 100) / 100)) * 100) / 100); adjustment = 0; anniversary = nextMonthlyDate(anniversary, loan.paymentDay); cycles += 1; } return interest; };
-// Interest to collect at the next due date, including anything already overdue.
-// A due date already covered by an early payment moves on to the following month.
-const nextPaymentDue = (loan: Loan) => {
-  if (loan.status === "Paid" || loan.currentPrincipal <= 0) return null;
-  let date = loan.nextPayment.slice(0, 10); let amount = projectedInterest(loan, date);
-  if (amount <= 0 && loan.rate > 0) { date = nextMonthlyDate(date, loan.paymentDay); amount = projectedInterest(loan, date); }
-  return { date, amount, overdue: loan.accruedInterest };
-};
-
 function mapLoan(record: Record<string, unknown>, index: number): Loan {
   const topupHistory = Array.isArray(record.topup_history) ? record.topup_history.map((entry) => {
     const topup = entry as Record<string, unknown>;
@@ -436,9 +427,11 @@ export default function Home() {
             : loan.monthlyStatus === "Paid this month" ? t("Payment received on {date}", { date: displayDate(loan.latestInterestPaymentDate || loan.latestPeriodPaymentDate || reportDate) })
             : loan.periodUnallocatedInterest > 0 && loan.latestPeriodPaymentDate ? t("Received {date}; interest month not recorded", { date: displayDate(loan.latestPeriodPaymentDate) })
             : t("Due {date}", { date: displayDate(dueDate) });
-          const nextDue = selectedMonth === localMonth() && (loan.monthlyStatus === "Unpaid" || loan.monthlyStatus === "Partly paid")
-            ? { date: loan.periodDueDate, amount: Math.max(0, loan.installmentInterest - loan.periodInterestAllocated), overdue: Math.max(0, loan.installmentInterest - loan.periodInterestAllocated) }
-            : nextPaymentDue(loan);
+          const remainingMonthInterest = Math.max(0, Math.round((loan.installmentInterest - loan.periodInterestAllocated) * 100) / 100);
+          const nextDue = loan.monthlyStatus === "Paid off" ? null
+            : loan.monthlyStatus === "Paid this month"
+              ? { date: dueDateInMonth(shiftMonth(selectedMonth, 1), loan.paymentDay), amount: Math.max(0, Math.round(loan.periodClosingPrincipal * loan.rate) / 100), overdue: 0 }
+              : { date: dueDate, amount: loan.monthlyStatus === "Not due yet" ? loan.installmentInterest : remainingMonthInterest, overdue: loan.monthlyStatus === "Unpaid" || loan.monthlyStatus === "Partly paid" ? remainingMonthInterest : 0 };
           const principalInterest = Math.round(loan.periodClosingPrincipal * loan.rate) / 100;
           return <article className="portfolio-row" key={loan.id}>
             <div className="portfolio-borrower"><div className={`avatar ${loan.color}`}>{loan.initials}</div><div><strong>{loan.borrower}</strong><small>KJ-{String(loan.loanNumber).padStart(4, "0")} · {loan.management}</small></div></div>
