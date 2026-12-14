@@ -1,18 +1,50 @@
 import { NextRequest, NextResponse } from "next/server";
-import { allocatePayment, oldestUnpaidDueDate } from "@/lib/payment-allocation";
+import { allocatePayment } from "@/lib/payment-allocation";
 import { cambodiaToday } from "@/lib/dates";
+import { LoanLedgerEvent, rebuildLoanLedger } from "@/lib/loan-ledger-rebuild";
 import { db } from "@/lib/db";
 
 const validId = (value: string) => /^[0-9a-f-]{36}$/i.test(value);
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
-const sqlDate = (value: unknown) => value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
-const cents = (value: number) => Math.round(value * 100) / 100;
+const cents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+const previousMonth = (value: string) => {
+  const [year, month] = value.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
+};
 
 type Context = { params: Promise<{ id: string; paymentId: string }> };
+type PaymentRow = {
+  id: string; amount: string | number; interest_amount: string | number; principal_amount: string | number;
+  paid_at: string; created_at: string; split_adjusted: boolean; early_interest_amount: string | number;
+  interest_adjustment_delta: string | number;
+};
+type TopupRow = { amount: string | number; partial_interest: string | number; topped_up_at: string; created_at: string };
+
+function paymentEvents(payments: PaymentRow[], topups: TopupRow[]): LoanLedgerEvent[] {
+  return [
+    ...payments.map((payment) => ({
+      kind: "payment" as const,
+      date: payment.paid_at,
+      createdAt: payment.created_at,
+      amount: Number(payment.amount),
+      interestAmount: Number(payment.interest_amount),
+      principalAmount: Number(payment.principal_amount),
+      earlyInterestAmount: Number(payment.early_interest_amount),
+      interestAdjustmentDelta: Number(payment.interest_adjustment_delta),
+    })),
+    ...topups.map((topup) => ({
+      kind: "topup" as const,
+      date: topup.topped_up_at,
+      createdAt: topup.created_at,
+      amount: Number(topup.amount),
+      partialInterest: Number(topup.partial_interest),
+    })),
+  ];
+}
 
 function responseStatus(message: string) {
   if (message.includes("not found")) return 404;
-  if (message.includes("Only") || message.includes("closed") || message.includes("between") || message.includes("earlier") || message.includes("depends") || message.includes("exceed") || message.includes("one month's interest")) return 400;
+  if (["Only", "between", "earlier", "oldest unpaid", "one month's interest", "reopen", "exceed", "cannot"].some((part) => message.includes(part))) return 400;
   return 503;
 }
 
@@ -25,45 +57,50 @@ export async function PATCH(request: NextRequest, context: Context) {
     const interestMonth = String(body.interestMonth || "");
     const method = String(body.method || "").trim().slice(0, 60) || null;
     const note = String(body.note || "").trim().slice(0, 240) || null;
-    const today = cambodiaToday();
-    if (!validId(id) || !validId(paymentId) || !Number.isFinite(amount) || amount <= 0 || !validDate(paidAt) || paidAt > today || !/^\d{4}-(0[1-9]|1[0-2])$/.test(interestMonth)) {
-      return NextResponse.json({ error: "Please provide a valid amount and date." }, { status: 400 });
+    if (!validId(id) || !validId(paymentId) || !Number.isFinite(amount) || amount <= 0 || !validDate(paidAt) || paidAt > cambodiaToday() || !/^\d{4}-(0[1-9]|1[0-2])$/.test(interestMonth)) {
+      return NextResponse.json({ error: "Please provide a valid amount, date, and interest month." }, { status: 400 });
     }
 
     const updated = await db().begin(async (transaction) => {
-      const [loan] = await transaction`select current_principal, accrued_interest, monthly_interest_rate, next_interest_adjustment, interest_due_since, next_payment_date, payment_day, previous_monthly_date(next_payment_date, payment_day) as period_start, next_monthly_date(start_date, payment_day) as first_due from loans where id = ${id}::uuid for update`;
-      const [payment] = await transaction`select id, amount, interest_amount, principal_amount, paid_at, split_adjusted, early_interest_amount, early_interest_due_date, interest_adjustment_delta from payments where id = ${paymentId}::uuid and loan_id = ${id}::uuid for update`;
+      const [loan] = await transaction`select principal, monthly_interest_rate, start_date::text as start_date, payment_day from loans where id = ${id}::uuid for update`;
+      const [payment] = await transaction`select id, amount, interest_amount, principal_amount, paid_at::text as paid_at, created_at::text as created_at, split_adjusted, early_interest_amount, interest_adjustment_delta from payments where id = ${paymentId}::uuid and loan_id = ${id}::uuid for update`;
       if (!loan || !payment) throw new Error("Payment not found.");
 
-      const [latest] = await transaction`select id from payments where loan_id = ${id}::uuid order by paid_at desc, created_at desc limit 1`;
-      if (String(latest.id) !== paymentId) throw new Error("Only the most recent payment can be changed.");
-      const [previousPayment] = await transaction`select paid_at from payments where loan_id = ${id}::uuid and id <> ${paymentId}::uuid order by paid_at desc, created_at desc limit 1`;
-      const [laterTopup] = await transaction`select id from loan_topups where loan_id = ${id}::uuid and topped_up_at > ${payment.paid_at}::date limit 1`;
-      if (laterTopup) throw new Error("A later top-up depends on this payment, so it cannot be changed.");
+      const payments = await transaction`select id, amount, interest_amount, principal_amount, paid_at::text as paid_at, created_at::text as created_at, split_adjusted, early_interest_amount, interest_adjustment_delta from payments where loan_id = ${id}::uuid order by paid_at, created_at` as PaymentRow[];
+      const topups = await transaction`select amount, partial_interest, topped_up_at::text as topped_up_at, created_at::text as created_at from loan_topups where loan_id = ${id}::uuid order by topped_up_at, created_at` as TopupRow[];
+      const latest = [...payments].sort((left, right) => right.paid_at.localeCompare(left.paid_at) || right.created_at.localeCompare(left.created_at))[0];
+      if (String(latest.id) !== paymentId) throw new Error("Only the latest payment can be changed.");
 
-      if (payment.early_interest_due_date && sqlDate(payment.early_interest_due_date) !== sqlDate(loan.next_payment_date)) throw new Error("This payment belongs to a closed interest period.");
-      const periodStart = sqlDate(loan.period_start);
-      const periodEnd = sqlDate(loan.next_payment_date);
-      if (sqlDate(payment.paid_at) < periodStart) throw new Error("This payment belongs to a closed interest period.");
-      if (paidAt < periodStart || paidAt > periodEnd) throw new Error(`Payment date must be between ${periodStart} and ${periodEnd}.`);
-      if (previousPayment && paidAt < sqlDate(previousPayment.paid_at)) throw new Error(`Payment date cannot be earlier than ${sqlDate(previousPayment.paid_at)}.`);
+      const previousPaymentDate = payments.filter((row) => row.id !== paymentId).reduce((latestDate, row) => row.paid_at > latestDate ? row.paid_at : latestDate, String(loan.start_date));
+      if (paidAt < previousPaymentDate) throw new Error(`Payment date cannot be earlier than ${previousPaymentDate}.`);
 
-      const restoredPrincipal = cents(Number(loan.current_principal) + Number(payment.principal_amount));
-      const restoredInterest = cents(Number(loan.accrued_interest) + Number(payment.interest_amount) - Number(payment.early_interest_amount));
-      const restoredAdjustment = cents(Number(loan.next_interest_adjustment) + Number(payment.interest_adjustment_delta));
-      const upcoming = paidAt < periodEnd ? Math.max(0, cents(restoredPrincipal * Number(loan.monthly_interest_rate) / 100 + restoredAdjustment)) : 0;
-      // Existing adjusted payments retain the explicit interest portion when edited.
-      const split = allocatePayment(amount, restoredPrincipal, restoredInterest, upcoming, Number(loan.monthly_interest_rate), payment.split_adjusted ? Number(payment.interest_amount) : undefined);
-      const oneMonthInterest = cents(restoredPrincipal * Number(loan.monthly_interest_rate) / 100);
+      const updatedPayment = { ...payment, amount, paid_at: paidAt } as PaymentRow;
+      const updatedPayments = payments.map((row) => row.id === paymentId ? updatedPayment : row);
+      const events = paymentEvents(updatedPayments, topups);
+      const beforeEvent = events.filter((event) => event.date < paidAt || (event.date === paidAt && event.createdAt < payment.created_at));
+      const beforeState = rebuildLoanLedger({
+        principal: Number(loan.principal), rate: Number(loan.monthly_interest_rate), startDate: String(loan.start_date),
+        paymentDay: Number(loan.payment_day), events: beforeEvent, asOf: paidAt,
+      });
+      const expectedInterestMonth = previousMonth(beforeState.interestDueSince || beforeState.nextPaymentDate);
+      if (interestMonth !== expectedInterestMonth) throw new Error(`Apply interest to the oldest unpaid month: ${expectedInterestMonth}.`);
+
+      const upcoming = Math.max(0, cents(beforeState.currentPrincipal * Number(loan.monthly_interest_rate) / 100 + beforeState.nextInterestAdjustment));
+      const split = allocatePayment(amount, beforeState.currentPrincipal, beforeState.accruedInterest, upcoming, Number(loan.monthly_interest_rate), payment.split_adjusted ? Number(payment.interest_amount) : undefined);
+      if (split.earlyInterest > 0 && paidAt >= beforeState.nextPaymentDate) throw new Error("Interest date changed. Please reopen the payment form.");
+      const oneMonthInterest = cents(beforeState.currentPrincipal * Number(loan.monthly_interest_rate) / 100);
       if (split.interest > oneMonthInterest + 0.005) throw new Error("Record one month's interest at a time.");
-      const interestAmount = split.interest;
-      const principalAmount = split.principalAmount;
-      const currentPrincipal = cents(restoredPrincipal - principalAmount);
-      const accruedInterest = split.accruedAfter;
-      const interestDueSince = oldestUnpaidDueDate(accruedInterest, cents(restoredPrincipal * Number(loan.monthly_interest_rate) / 100), sqlDate(loan.next_payment_date), Number(loan.payment_day), sqlDate(loan.first_due));
 
-      const [record] = await transaction`update payments set early_interest_amount = ${split.earlyInterest}, early_interest_due_date = ${split.earlyInterest > 0 ? periodEnd : null}::date, interest_adjustment_delta = ${split.adjustmentDelta}, amount = ${amount}, interest_amount = ${interestAmount}, principal_amount = ${principalAmount}, paid_at = ${paidAt}, interest_month = ${interestAmount > 0 ? `${interestMonth}-01` : null}::date, method = ${method}, note = ${note} where id = ${paymentId}::uuid returning id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note`;
-      await transaction`update loans set next_interest_adjustment = ${restoredAdjustment - split.adjustmentDelta}, current_principal = ${currentPrincipal}, accrued_interest = ${accruedInterest}, interest_due_since = ${interestDueSince}::date, status = case when ${currentPrincipal}::numeric = 0 and ${accruedInterest}::numeric = 0 then 'paid' else 'active' end where id = ${id}::uuid`;
+      const [record] = await transaction`update payments set early_interest_amount = ${split.earlyInterest}, early_interest_due_date = ${split.earlyInterest > 0 ? beforeState.nextPaymentDate : null}::date, interest_adjustment_delta = ${split.adjustmentDelta}, amount = ${amount}, interest_amount = ${split.interest}, principal_amount = ${split.principalAmount}, paid_at = ${paidAt}, interest_month = ${split.interest > 0 ? `${interestMonth}-01` : null}::date, method = ${method}, note = ${note} where id = ${paymentId}::uuid returning id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note`;
+
+      const rebuilt = rebuildLoanLedger({
+        principal: Number(loan.principal), rate: Number(loan.monthly_interest_rate), startDate: String(loan.start_date),
+        paymentDay: Number(loan.payment_day), events: paymentEvents(updatedPayments.map((row) => row.id === paymentId ? {
+          ...row, amount, interest_amount: split.interest, principal_amount: split.principalAmount,
+          early_interest_amount: split.earlyInterest, interest_adjustment_delta: split.adjustmentDelta,
+        } : row), topups), asOf: cambodiaToday(),
+      });
+      await transaction`update loans set current_principal = ${rebuilt.currentPrincipal}, accrued_interest = ${rebuilt.accruedInterest}, next_interest_adjustment = ${rebuilt.nextInterestAdjustment}, next_payment_date = ${rebuilt.nextPaymentDate}::date, interest_due_since = ${rebuilt.interestDueSince}::date, status = ${rebuilt.status} where id = ${id}::uuid`;
       return record;
     });
 
@@ -80,23 +117,19 @@ export async function DELETE(_request: NextRequest, context: Context) {
     if (!validId(id) || !validId(paymentId)) return NextResponse.json({ error: "Invalid payment." }, { status: 400 });
 
     await db().begin(async (transaction) => {
-      const [loan] = await transaction`select current_principal, accrued_interest, monthly_interest_rate, next_interest_adjustment, interest_due_since, next_payment_date, payment_day, previous_monthly_date(next_payment_date, payment_day) as period_start, next_monthly_date(start_date, payment_day) as first_due from loans where id = ${id}::uuid for update`;
-      const [payment] = await transaction`select id, interest_amount, principal_amount, paid_at, split_adjusted, early_interest_amount, early_interest_due_date, interest_adjustment_delta from payments where id = ${paymentId}::uuid and loan_id = ${id}::uuid for update`;
+      const [loan] = await transaction`select principal, monthly_interest_rate, start_date::text as start_date, payment_day from loans where id = ${id}::uuid for update`;
+      const payments = await transaction`select id, amount, interest_amount, principal_amount, paid_at::text as paid_at, created_at::text as created_at, split_adjusted, early_interest_amount, interest_adjustment_delta from payments where loan_id = ${id}::uuid order by paid_at, created_at` as PaymentRow[];
+      const payment = payments.find((row) => row.id === paymentId);
       if (!loan || !payment) throw new Error("Payment not found.");
-
-      const [latest] = await transaction`select id from payments where loan_id = ${id}::uuid order by paid_at desc, created_at desc limit 1`;
-      if (String(latest.id) !== paymentId) throw new Error("Only the most recent payment can be deleted.");
-      const [laterTopup] = await transaction`select id from loan_topups where loan_id = ${id}::uuid and topped_up_at > ${payment.paid_at}::date limit 1`;
-      if (laterTopup) throw new Error("A later top-up depends on this payment, so it cannot be deleted.");
-      if (payment.early_interest_due_date && sqlDate(payment.early_interest_due_date) !== sqlDate(loan.next_payment_date)) throw new Error("This payment belongs to a closed interest period.");
-      const periodStart = sqlDate(loan.period_start);
-      if (sqlDate(payment.paid_at) < periodStart) throw new Error("This payment belongs to a closed interest period.");
-
-      const currentPrincipal = cents(Number(loan.current_principal) + Number(payment.principal_amount));
-      const accruedInterest = cents(Number(loan.accrued_interest) + Number(payment.interest_amount) - Number(payment.early_interest_amount));
-      const interestDueSince = oldestUnpaidDueDate(accruedInterest, cents(currentPrincipal * Number(loan.monthly_interest_rate) / 100), sqlDate(loan.next_payment_date), Number(loan.payment_day), sqlDate(loan.first_due));
+      const latest = [...payments].sort((left, right) => right.paid_at.localeCompare(left.paid_at) || right.created_at.localeCompare(left.created_at))[0];
+      if (String(latest.id) !== paymentId) throw new Error("Only the latest payment can be deleted.");
+      const topups = await transaction`select amount, partial_interest, topped_up_at::text as topped_up_at, created_at::text as created_at from loan_topups where loan_id = ${id}::uuid order by topped_up_at, created_at` as TopupRow[];
+      const rebuilt = rebuildLoanLedger({
+        principal: Number(loan.principal), rate: Number(loan.monthly_interest_rate), startDate: String(loan.start_date),
+        paymentDay: Number(loan.payment_day), events: paymentEvents(payments.filter((row) => row.id !== paymentId), topups), asOf: cambodiaToday(),
+      });
       await transaction`delete from payments where id = ${paymentId}::uuid`;
-      await transaction`update loans set next_interest_adjustment = next_interest_adjustment + ${Number(payment.interest_adjustment_delta)}, current_principal = ${currentPrincipal}, accrued_interest = ${accruedInterest}, interest_due_since = ${interestDueSince}::date, status = case when ${currentPrincipal}::numeric = 0 and ${accruedInterest}::numeric = 0 then 'paid' else 'active' end where id = ${id}::uuid`;
+      await transaction`update loans set current_principal = ${rebuilt.currentPrincipal}, accrued_interest = ${rebuilt.accruedInterest}, next_interest_adjustment = ${rebuilt.nextInterestAdjustment}, next_payment_date = ${rebuilt.nextPaymentDate}::date, interest_due_since = ${rebuilt.interestDueSince}::date, status = ${rebuilt.status} where id = ${id}::uuid`;
     });
 
     return NextResponse.json({ ok: true });
