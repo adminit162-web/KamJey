@@ -94,6 +94,12 @@ export async function PATCH(request: NextRequest, context: Context) {
       const latest = [...payments].sort((left, right) => right.paid_at.localeCompare(left.paid_at) || right.created_at.localeCompare(left.created_at))[0];
       if (String(latest.id) !== paymentId) throw new Error("Only the latest payment can be changed.");
 
+      // Correcting the month label should not depend on reconstructing a legacy loan ledger.
+      if (amount === cents(Number(payment.amount)) && paidAt === payment.paid_at.slice(0, 10)) {
+        const [record] = await transaction`update payments set interest_month = ${Number(payment.interest_amount) > 0 ? `${interestMonth}-01` : null}::date, method = ${method}, note = ${note} where id = ${paymentId}::uuid returning id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note`;
+        return record;
+      }
+
       const previousPaymentDate = payments.filter((row) => row.id !== paymentId).reduce((latestDate, row) => row.paid_at > latestDate ? row.paid_at : latestDate, String(loan.start_date));
       if (paidAt < previousPaymentDate) throw new Error(`Payment date cannot be earlier than ${previousPaymentDate}.`);
 
