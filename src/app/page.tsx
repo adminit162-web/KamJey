@@ -19,7 +19,7 @@ type Loan = {
   periodOpeningPrincipal: number; periodClosingPrincipal: number; periodTopups: number; periodTopupInterest: number;
   totalTopups: number; topupHistory: BorrowingTopup[]; status: LoanStatus;
 };
-type MonthlyLoan = Loan & { monthlyStatus: MonthlyStatus; periodDueDate: string; newInPeriod: boolean; interestStillOwed: number; interestOwedNow: boolean; unpaidMonths: number };
+type MonthlyLoan = Loan & { monthlyStatus: MonthlyStatus; periodDueDate: string; newInPeriod: boolean; installmentInterest: number; interestStillOwed: number; interestOwedNow: boolean; unpaidMonths: number };
 type Payment = { id: string; amount: number; interestAmount: number; principalAmount: number; paidAt: string; interestMonth: string | null; method: string | null; note: string | null };
 type Topup = { id: string; amount: number; toppedUpAt: string; partialInterest: number; principalBefore: number; principalAfter: number; note: string | null };
 
@@ -40,6 +40,7 @@ const localMonth = () => localToday().slice(0, 7);
 const shiftMonth = (month: string, amount: number) => { const [year, monthNumber] = month.split("-").map(Number); const shifted = new Date(year, monthNumber - 1 + amount, 1); return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, "0")}`; };
 const previousDay = (value: string) => { const date = dateFromSql(value); date.setDate(date.getDate() - 1); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; };
 const nextMonthlyDate = (value: string, preferredDay: number) => { const current = dateFromSql(value); const year = current.getFullYear() + (current.getMonth() === 11 ? 1 : 0); const month = (current.getMonth() + 1) % 12; const lastDay = new Date(year, month + 1, 0).getDate(); return `${year}-${String(month + 1).padStart(2, "0")}-${String(Math.min(preferredDay, lastDay)).padStart(2, "0")}`; };
+const dueDateInMonth = (month: string, preferredDay: number) => { const [year, monthNumber] = month.split("-").map(Number); const lastDay = new Date(year, monthNumber, 0).getDate(); return `${month}-${String(Math.min(preferredDay, lastDay)).padStart(2, "0")}`; };
 const previousMonthlyDate = (value: string, preferredDay: number) => { const current = dateFromSql(value); const year = current.getFullYear() - (current.getMonth() === 0 ? 1 : 0); const month = (current.getMonth() + 11) % 12; const lastDay = new Date(year, month + 1, 0).getDate(); return `${year}-${String(month + 1).padStart(2, "0")}-${String(Math.min(preferredDay, lastDay)).padStart(2, "0")}`; };
 const dateDays = (later: string, earlier: string) => Math.round((Date.parse(`${later}T00:00:00Z`) - Date.parse(`${earlier}T00:00:00Z`)) / 86_400_000);
 const fullMonthInterest = (loan: Loan) => Math.round(loan.currentPrincipal * loan.rate) / 100;
@@ -171,7 +172,7 @@ export default function Home() {
   const reportDate = selectedMonth === localMonth() ? localToday() : previousDay(periodEnd);
   const reportDateLabel = readableDate(reportDate);
   const monthlyLoans: MonthlyLoan[] = loans.filter((loan) => loan.start.slice(0, 10) <= reportDate && (loan.periodOpeningPrincipal > 0 || loan.periodClosingPrincipal > 0 || loan.start.slice(0, 10) >= periodStart)).map((loan) => {
-    const periodDueDate = nextMonthlyDate(`${selectedMonth}-01`, loan.paymentDay);
+    const periodDueDate = dueDateInMonth(selectedMonth, loan.paymentDay);
     const firstDueDate = nextMonthlyDate(loan.start.slice(0, 10), loan.paymentDay);
     const newInPeriod = loan.start.slice(0, 10) >= periodStart && loan.start.slice(0, 10) < periodEnd;
     const paidOffInPeriod = loan.periodClosingPrincipal <= 0 && loan.periodPrincipalPaid > 0;
@@ -189,7 +190,7 @@ export default function Home() {
       : expectedInstallmentInterest <= 0 && loan.periodPaid > 0 ? "Paid this month"
       : installmentPaid > 0 ? "Partly paid"
       : dueThisMonth || hasOlderOverdueInterest ? "Unpaid" : "Not due yet";
-    return { ...loan, monthlyStatus, periodDueDate, newInPeriod, interestStillOwed, interestOwedNow: owedNow > 0, unpaidMonths: selectedMonth === localMonth() ? unpaidInterestMonths(loan, reportDate) : 0 };
+    return { ...loan, monthlyStatus, periodDueDate, newInPeriod, installmentInterest: expectedInstallmentInterest, interestStillOwed, interestOwedNow: owedNow > 0, unpaidMonths: selectedMonth === localMonth() ? unpaidInterestMonths(loan, reportDate) : 0 };
   });
   const statuses = {
     paid: monthlyLoans.filter((loan) => loan.monthlyStatus === "Paid this month").length,
@@ -431,7 +432,9 @@ export default function Home() {
             : loan.monthlyStatus === "Paid this month" ? t("Payment received on {date}", { date: displayDate(loan.latestInterestPaymentDate || loan.latestPeriodPaymentDate || reportDate) })
             : loan.periodUnallocatedInterest > 0 && loan.latestPeriodPaymentDate ? t("Received {date}; interest month not recorded", { date: displayDate(loan.latestPeriodPaymentDate) })
             : t("Due {date}", { date: displayDate(dueDate) });
-          const nextDue = nextPaymentDue(loan);
+          const nextDue = selectedMonth === localMonth() && (loan.monthlyStatus === "Unpaid" || loan.monthlyStatus === "Partly paid")
+            ? { date: loan.periodDueDate, amount: Math.max(0, loan.installmentInterest - loan.periodInterestAllocated), overdue: Math.max(0, loan.installmentInterest - loan.periodInterestAllocated) }
+            : nextPaymentDue(loan);
           const principalInterest = Math.round(loan.periodClosingPrincipal * loan.rate) / 100;
           return <article className="portfolio-row" key={loan.id}>
             <div className="portfolio-borrower"><div className={`avatar ${loan.color}`}>{loan.initials}</div><div><strong>{loan.borrower}</strong><small>KJ-{String(loan.loanNumber).padStart(4, "0")} · {loan.management}</small></div></div>
