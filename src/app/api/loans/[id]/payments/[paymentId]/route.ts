@@ -7,11 +7,6 @@ import { db } from "@/lib/db";
 const validId = (value: string) => /^[0-9a-f-]{36}$/i.test(value);
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
 const cents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-const previousMonth = (value: string) => {
-  const [year, month] = value.slice(0, 10).split("-").map(Number);
-  return new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
-};
-
 type Context = { params: Promise<{ id: string; paymentId: string }> };
 type PaymentRow = {
   id: string; amount: string | number; interest_amount: string | number; principal_amount: string | number;
@@ -82,9 +77,6 @@ export async function PATCH(request: NextRequest, context: Context) {
         principal: Number(loan.principal), rate: Number(loan.monthly_interest_rate), startDate: String(loan.start_date),
         paymentDay: Number(loan.payment_day), events: beforeEvent, asOf: paidAt,
       });
-      const expectedInterestMonth = previousMonth(beforeState.interestDueSince || beforeState.nextPaymentDate);
-      if (interestMonth !== expectedInterestMonth) throw new Error(`Apply interest to the oldest unpaid month: ${expectedInterestMonth}.`);
-
       const upcoming = Math.max(0, cents(beforeState.currentPrincipal * Number(loan.monthly_interest_rate) / 100 + beforeState.nextInterestAdjustment));
       const split = allocatePayment(amount, beforeState.currentPrincipal, beforeState.accruedInterest, upcoming, Number(loan.monthly_interest_rate), payment.split_adjusted ? Number(payment.interest_amount) : undefined);
       if (split.earlyInterest > 0 && paidAt >= beforeState.nextPaymentDate) throw new Error("Interest date changed. Please reopen the payment form.");
