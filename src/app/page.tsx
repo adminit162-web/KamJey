@@ -221,7 +221,8 @@ export default function Home() {
   const query = loanSearch.trim().toLowerCase();
   const visibleLoans = monthlyLoans.filter((loan) => {
     const matchesSearch = !query || loan.borrower.toLowerCase().includes(query) || `kj-${String(loan.loanNumber).padStart(4, "0")}`.includes(query);
-    const matchesFilter = loanFilter === "All" || loanFilter === "Needs attention" && (loan.monthlyStatus === "Unpaid" || loan.monthlyStatus === "Partly paid") || loanFilter === "Monthly payments" && loan.periodPaid > 0 || loanFilter === "Paid off" && loan.monthlyStatus === "Paid off";
+    const matchesFilter = loanFilter === "Paid off" ? loan.monthlyStatus === "Paid off"
+      : loan.monthlyStatus !== "Paid off" && (loanFilter === "All" || loanFilter === "Needs attention" && (loan.monthlyStatus === "Unpaid" || loan.monthlyStatus === "Partly paid") || loanFilter === "Monthly payments" && loan.periodPaid > 0);
     const matchesManagement = managementFilter === "All management" || loan.management === managementFilter;
     return matchesSearch && matchesFilter && matchesManagement;
   });
