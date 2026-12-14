@@ -225,8 +225,11 @@ export default function Home() {
     const matchesManagement = managementFilter === "All management" || loan.management === managementFilter;
     return matchesSearch && matchesFilter && matchesManagement;
   });
-  // Longest-unpaid borrowers come first when reviewing loans that need attention.
-  if (loanFilter === "Needs attention") visibleLoans.sort((a, b) => b.unpaidMonths - a.unpaidMonths);
+  const statusRank: Record<MonthlyStatus, number> = { "Paid this month": 0, "Unpaid": 1, "Partly paid": 2, "Not due yet": 3, "Paid off": 4 };
+  visibleLoans.sort((a, b) => statusRank[a.monthlyStatus] - statusRank[b.monthlyStatus]
+    || (loanFilter === "Needs attention" ? b.unpaidMonths - a.unpaidMonths : 0)
+    || a.periodDueDate.localeCompare(b.periodDueDate)
+    || a.loanNumber - b.loanNumber);
   const interestOnPaymentDate = paymentLoan ? projectedInterest(paymentLoan, paymentDate) : 0;
   const enteredPayment = Math.max(0, Number(paymentAmount) || 0);
   const upcomingInterest = paymentLoan && paymentDate < paymentLoan.nextPayment.slice(0, 10) ? Math.max(0, Math.round((paymentLoan.currentPrincipal * paymentLoan.rate / 100 + paymentLoan.nextInterestAdjustment) * 100) / 100) : 0;
