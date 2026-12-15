@@ -22,6 +22,10 @@ function localDatabaseUrl() {
 export function db() {
   const databaseUrl = localDatabaseUrl() ?? process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is not configured.");
-  if (!global.kamJeyDb) global.kamJeyDb = postgres(databaseUrl, { prepare: false, max: 5 });
+  if (!global.kamJeyDb) {
+    const hostname = new URL(databaseUrl).hostname;
+    const localHosts = new Set(["localhost", "127.0.0.1", "::1"]);
+    global.kamJeyDb = postgres(databaseUrl, { prepare: false, max: 5, ssl: localHosts.has(hostname) ? false : "require" });
+  }
   return global.kamJeyDb;
 }
