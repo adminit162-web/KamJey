@@ -46,7 +46,8 @@ export async function POST(request: NextRequest) {
     const response = NextResponse.json({ ok: true, user: sessionUser });
     response.cookies.set(cookieName, await createSession(sessionUser), { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 7 });
     return response;
-  } catch {
-    return NextResponse.json({ error: "Unable to sign in. Confirm the database schema is up to date." }, { status: 503 });
+  } catch (error) {
+    console.error("Login failed:", error);
+    return NextResponse.json({ error: "Unable to sign in. Check the server database connection and schema." }, { status: 503 });
   }
 }
