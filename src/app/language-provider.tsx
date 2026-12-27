@@ -7,7 +7,7 @@ export type Language = "en" | "km";
 type Variables = Record<string, string | number>;
 
 const km: Record<string, string> = {
-  "Interest overdue": "ការប្រាក់ហួសកំណត់",
+  "Borrowed on {date}": "បានខ្ចីនៅថ្ងៃទី {date}", "Interest overdue": "ការប្រាក់ហួសកំណត់",
   "Upcoming interest": "ការប្រាក់ត្រូវបង់បន្ទាប់",
   "Due now": "ត្រូវបង់ឥឡូវនេះ",
   "Nothing overdue": "គ្មានការប្រាក់ហួសកំណត់",
