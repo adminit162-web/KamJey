@@ -496,16 +496,19 @@
 .donut-legend>div { display: grid; grid-template-columns: 9px 1fr auto; align-items: center; gap: 7px; color: #667582; font-size: 11px; }
 .donut-legend i { width: 8px; height: 8px; border-radius: 50%; }
 .donut-legend strong { color: #263f53; font-size: 12px; white-space: nowrap; }
-.receivable-total { display:grid;gap:6px;margin-top:22px;padding:18px;border-radius:12px;background:#f2f6f8; }
+.receivable-total { display:grid;gap:6px;margin-top:22px;padding:18px;border-radius:12px;background:#f2f6f8;color:inherit;text-decoration:none; }
+.receivable-total:hover,.receivable-breakdown-link:hover { border-color:#b8cbd7;background:#f7fafb; }
+.receivable-total:focus-visible,.receivable-breakdown-link:focus-visible { outline:3px solid #3b82f6;outline-offset:2px; }
 .receivable-total span { color:#697986;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em; }
 .receivable-total strong { color:#19364c;font-size:29px;letter-spacing:-.65px; }
 .receivable-breakdown { display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px; }
-.receivable-breakdown>div { display:grid;grid-template-columns:9px 1fr;gap:5px 8px;padding:12px;border:1px solid #e2e8ec;border-radius:10px;min-width:0; }
+.receivable-breakdown-link { display:grid;grid-template-columns:9px 1fr;gap:5px 8px;padding:12px;border:1px solid #e2e8ec;border-radius:10px;min-width:0;color:inherit;text-decoration:none;transition:border-color .15s ease,background .15s ease; }
 .receivable-breakdown i { width:8px;height:8px;margin-top:3px;border-radius:50%; }
 .receivable-breakdown .principal-dot { background:#294f69; }
 .receivable-breakdown .interest-dot { background:#dc8b2f; }
 .receivable-breakdown span { color:#697986;font-size:10px;line-height:1.3; }
 .receivable-breakdown strong { grid-column:2;color:#263f53;font-size:14px;white-space:nowrap; }
+.receivable-breakdown small { grid-column:2;color:#426581;font-size:10px;font-weight:700; }
 .analytics-kpis { display: grid; grid-template-rows: repeat(3, 1fr); gap: 10px; }
 .analytics-kpis .metric { min-height: 0; padding: 15px 17px; }
 .analytics-kpis .metric>strong { margin: 8px 0; font-size: 22px; }

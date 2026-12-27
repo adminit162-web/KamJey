@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useLanguage } from "../../../language-provider";
 
-type Metric = "collected" | "status" | "closing-principal" | "expected-interest" | "funds-issued" | "unassigned";
+type Metric = "collected" | "principal-collected" | "interest-collected" | "status" | "closing-principal" | "expected-interest" | "funds-issued" | "unassigned";
 type LoanRecord = {
   id: string; loan_number: number; borrower: string; management: string; principal: number | string; rate: number | string;
   start_date: string; payment_day: number; next_payment_date: string; interest_due_since: string | null;
@@ -34,8 +34,9 @@ const localToday = () => { const now = new Date(); return `${now.getFullYear()}-
 const shiftMonth = (month: string, amount: number) => { const [year, number] = month.split("-").map(Number); const shifted = new Date(year, number - 1 + amount, 1); return `${shifted.getFullYear()}-${String(shifted.getMonth() + 1).padStart(2, "0")}`; };
 
 const metricTitle: Record<Metric, string> = {
-  collected: "Collected payments", status: "Monthly payment status", "closing-principal": "Closing principal",
-  "expected-interest": "Expected interest", "funds-issued": "Funds issued", unassigned: "Interest due month not recorded",
+  collected: "Collected payments", "principal-collected": "Principal collected", "interest-collected": "Interest collected",
+  status: "Monthly payment status", "closing-principal": "Closing principal", "expected-interest": "Expected interest",
+  "funds-issued": "Funds issued", unassigned: "Interest due month not recorded",
 };
 
 export default function MonthlyReportDetailPage() {
@@ -104,7 +105,10 @@ export default function MonthlyReportDetailPage() {
   const unassigned = useMemo(() => payments.filter((payment) => Number(payment.interest_amount) > 0 && !payment.interest_month && (month === "all" || payment.paid_at.slice(0, 7) === month)), [payments, month]);
   const reportTitle = month === "all" ? t("All months") : readableMonth(month, locale);
   const backHref = month === "all" ? "/" : `/?month=${month}`;
-  const selectedPayments = metric === "unassigned" ? unassigned : monthPayments;
+  const selectedPayments = metric === "unassigned" ? unassigned
+    : metric === "principal-collected" ? monthPayments.filter((payment) => Number(payment.principal_amount) > 0)
+    : metric === "interest-collected" ? monthPayments.filter((payment) => Number(payment.interest_amount) > 0)
+    : monthPayments;
   const detailTitle = metricTitle[metric];
 
   async function assignPaymentMonth(payment: PaymentRecord) {
@@ -128,10 +132,12 @@ export default function MonthlyReportDetailPage() {
 
   return <main className="route-page monthly-detail-page">
     <header className="route-header"><div><p className="eyebrow">{t("Monthly overview")}</p><h1>{t(detailTitle)}</h1><p>{month === "all" ? t("Review unassigned interest month records across all months.") : t("Detailed monthly figures for {month}.", { month: reportTitle })}</p></div></header>
-    <div className="monthly-detail-toolbar"><Link className="text-button" href={backHref}>← {t("Back to overview")}</Link><label>{t("Report month")}<select value={month} onChange={(event) => { const next = event.target.value; setMonth(next); window.history.replaceState(null, "", `/reports/${next}/${metric}`); }}>{["collected", "unassigned"].includes(metric) && <option value="all">{t("All months")}</option>}{monthOptions.map((item) => <option key={item} value={item}>{readableMonth(item, locale)}</option>)}</select></label></div>
+    <div className="monthly-detail-toolbar"><Link className="text-button" href={backHref}>← {t("Back to overview")}</Link><label>{t("Report month")}<select value={month} onChange={(event) => { const next = event.target.value; setMonth(next); window.history.replaceState(null, "", `/reports/${next}/${metric}`); }}>{["collected", "principal-collected", "interest-collected", "unassigned"].includes(metric) && <option value="all">{t("All months")}</option>}{monthOptions.map((item) => <option key={item} value={item}>{readableMonth(item, locale)}</option>)}</select></label></div>
     {error && <p className="database-notice">{error}</p>}
-    {loading ? <div className="route-empty">{t("Loading report…")}</div> : metric === "collected" || metric === "unassigned" ? <>
+    {loading ? <div className="route-empty">{t("Loading report…")}</div> : ["collected", "principal-collected", "interest-collected", "unassigned"].includes(metric) ? <>
       {metric === "collected" && <div className="report-detail-summary"><span>{t("Total received")}<strong>{money(monthPayments.reduce((sum, payment) => sum + Number(payment.amount), 0))}</strong></span><span>{t("Interest due month not recorded")}<strong>{money(unassigned.reduce((sum, payment) => sum + Number(payment.interest_amount), 0))} · {unassigned.length} {t("payments")}</strong></span><Link href="/reports/all/unassigned">{t("Review all months with missing interest month")} →</Link></div>}
+      {metric === "principal-collected" && <div className="report-detail-summary"><span>{t("Principal collected")}<strong>{money(selectedPayments.reduce((sum, payment) => sum + Number(payment.principal_amount), 0))}</strong></span><span>{t("Payments with principal collected")}<strong>{selectedPayments.length}</strong></span></div>}
+      {metric === "interest-collected" && <div className="report-detail-summary"><span>{t("Interest collected")}<strong>{money(selectedPayments.reduce((sum, payment) => sum + Number(payment.interest_amount), 0))}</strong></span><span>{t("Payments with interest collected")}<strong>{selectedPayments.length}</strong></span><span>{t("Interest due month not recorded")}<strong>{money(unassigned.reduce((sum, payment) => sum + Number(payment.interest_amount), 0))} · {unassigned.length} {t("payments")}</strong></span></div>}
       {metric === "unassigned" && <div className="report-warning">{t("These payments have an actual receipt date but no interest month. Confirm the month from your records before editing them.")}</div>}
       {saveMessage && <p className="database-notice" role="status">{saveMessage}</p>}
       <div className="data-card report-data-card"><div className="report-data-row report-data-head payments-detail-grid">{["Date", "Loan", "Borrower", "Amount", "Interest", "Principal", "Interest due month", "Method"].map((label) => <span key={label}>{t(label)}</span>)}</div>{selectedPayments.length ? selectedPayments.map((payment) => <div className="report-data-row payments-detail-grid" key={payment.id}><span>{dateLabel(payment.paid_at)}</span><strong>KJ-{String(payment.loan_number).padStart(4, "0")}</strong><span>{payment.borrower}</span><strong>{money(Number(payment.amount))}</strong><span>{money(Number(payment.interest_amount))}</span><span>{money(Number(payment.principal_amount))}</span><span className={Number(payment.interest_amount) > 0 && !payment.interest_month ? "missing-month-value" : ""}>{payment.interest_month ? readableMonth(payment.interest_month.slice(0, 7), locale) : Number(payment.interest_amount) > 0 ? <>{t("Not recorded")}{metric === "unassigned" && <span className="month-assignment-editor"><input aria-label={t("Interest due month")} type="month" value={monthEdits[payment.id] || ""} onChange={(event) => setMonthEdits((current) => ({ ...current, [payment.id]: event.target.value }))}/><button type="button" disabled={savingPayment === payment.id} onClick={() => assignPaymentMonth(payment)}>{t(savingPayment === payment.id ? "Saving…" : "Save month")}</button></span>}</> : "—"}</span><span>{payment.method ? t(payment.method) : "—"}</span></div>) : <div className="route-empty"><strong>{t("No matching payments")}</strong></div>}</div>
