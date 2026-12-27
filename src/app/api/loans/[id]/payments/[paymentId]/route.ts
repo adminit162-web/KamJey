@@ -61,8 +61,7 @@ export async function GET(request: NextRequest, context: Context) {
         paymentDay: Number(loan.payment_day), events: beforeEvent, asOf: paidAt,
       });
       const dueDate = beforeState.interestDueSince || beforeState.nextPaymentDate;
-      const [year, month] = dueDate.slice(0, 10).split("-").map(Number);
-      return new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
+      return dueDate.slice(0, 7);
     });
     return NextResponse.json({ expectedMonth });
   } catch (error) {

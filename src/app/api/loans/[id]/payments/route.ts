@@ -31,8 +31,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       const [loan] = await transaction`select current_principal, accrued_interest, monthly_interest_rate, next_interest_adjustment, next_payment_date::text as next_date, interest_due_since::text as due_since, payment_day from loans where id = ${id}::uuid for update`;
       if (!loan) throw new Error("Loan not found.");
       const interestDueDate = loan.due_since || loan.next_date;
-      const [dueYear, dueMonth] = String(interestDueDate).slice(0, 10).split("-").map(Number);
-      const expectedInterestMonth = new Date(Date.UTC(dueYear, dueMonth - 2, 1)).toISOString().slice(0, 7);
+      const expectedInterestMonth = String(interestDueDate).slice(0, 7);
       if (interestMonth !== expectedInterestMonth) throw new Error(`Apply interest to the oldest unpaid month: ${expectedInterestMonth}.`);
       const upcoming = Math.max(0, Math.round((Number(loan.current_principal) * Number(loan.monthly_interest_rate) / 100 + Number(loan.next_interest_adjustment)) * 100) / 100);
       if (adjusted && body.interestDueDate !== loan.next_date) throw new Error("Interest date changed. Please reopen the payment form.");
