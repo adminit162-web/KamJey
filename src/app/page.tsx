@@ -15,12 +15,13 @@ type Loan = {
   principal: number; currentPrincipal: number; accruedInterest: number; nextInterestAdjustment: number;
   interestDueSince: string | null; rate: number; start: string; nextPayment: string; paymentDay: number;
   paid: number; interestPaid: number; principalPaid: number; paymentCount: number;
+  previousPeriodPaid: number; previousPeriodAppliedPaid: number;
   currentMonthPaid: number; currentMonthInterestPaid: number; currentMonthPrincipalPaid: number; latestMonthPaymentDate: string | null;
   periodPaid: number; periodInterestPaid: number; periodInterestAllocated: number; periodPrincipalPaid: number; latestPeriodPaymentDate: string | null; latestInterestPaymentDate: string | null; periodUnallocatedInterest: number;
   periodOpeningPrincipal: number; periodClosingPrincipal: number; periodTopups: number; periodTopupInterest: number;
   totalTopups: number; topupHistory: BorrowingTopup[]; status: LoanStatus;
 };
-type MonthlyLoan = Loan & { monthlyStatus: MonthlyStatus; periodDueDate: string; newInPeriod: boolean; installmentInterest: number; interestStillOwed: number; interestOwedNow: boolean; unpaidMonths: number };
+type MonthlyLoan = Loan & { monthlyStatus: MonthlyStatus; periodDueDate: string; newInPeriod: boolean; installmentInterest: number; interestStillOwed: number; interestOwedNow: boolean; unpaidMonths: number; previousMonthNotice: "missing" | "review" | null };
 type Payment = { id: string; amount: number; interestAmount: number; principalAmount: number; paidAt: string; interestMonth: string | null; method: string | null; note: string | null };
 type Topup = { id: string; amount: number; toppedUpAt: string; partialInterest: number; principalBefore: number; principalAfter: number; note: string | null };
 
@@ -71,7 +72,7 @@ function mapLoan(record: Record<string, unknown>, index: number): Loan {
     id: String(record.id), loanNumber: Number(record.loan_number), borrower: String(record.borrower), management: String(record.management) as Management, initials: initials(String(record.borrower)), color: colors[index % colors.length],
     principal: Number(record.principal), currentPrincipal: Number(record.current_principal), accruedInterest: Number(record.accrued_interest), nextInterestAdjustment: Number(record.next_interest_adjustment),
     interestDueSince: record.interest_due_since ? String(record.interest_due_since) : null, rate: Number(record.rate), start: String(record.start_date), nextPayment: String(record.next_payment_date), paymentDay: Number(record.payment_day),
-    paid: Number(record.paid), interestPaid: Number(record.interest_paid), principalPaid: Number(record.principal_paid), paymentCount: Number(record.payment_count), currentMonthPaid: Number(record.current_month_paid), currentMonthInterestPaid: Number(record.current_month_interest_paid), currentMonthPrincipalPaid: Number(record.current_month_principal_paid), latestMonthPaymentDate: record.latest_month_payment_date ? String(record.latest_month_payment_date) : null, periodPaid: Number(record.period_paid), periodInterestPaid: Number(record.period_interest_paid), periodInterestAllocated: Number(record.period_interest_allocated), periodPrincipalPaid: Number(record.period_principal_paid), latestPeriodPaymentDate: record.latest_period_payment_date ? String(record.latest_period_payment_date) : null, latestInterestPaymentDate: record.latest_interest_payment_date ? String(record.latest_interest_payment_date) : null, periodUnallocatedInterest: Number(record.period_unallocated_interest), periodOpeningPrincipal: Number(record.period_opening_principal), periodClosingPrincipal: Number(record.period_closing_principal), periodTopups: Number(record.period_topups), periodTopupInterest: Number(record.period_topup_interest), totalTopups: Number(record.total_topups), topupHistory, status: loanStatus(String(record.status), String(record.next_payment_date), record.interest_due_since ? String(record.interest_due_since) : null),
+    paid: Number(record.paid), interestPaid: Number(record.interest_paid), principalPaid: Number(record.principal_paid), paymentCount: Number(record.payment_count), previousPeriodPaid: Number(record.previous_period_paid), previousPeriodAppliedPaid: Number(record.previous_period_applied_paid), currentMonthPaid: Number(record.current_month_paid), currentMonthInterestPaid: Number(record.current_month_interest_paid), currentMonthPrincipalPaid: Number(record.current_month_principal_paid), latestMonthPaymentDate: record.latest_month_payment_date ? String(record.latest_month_payment_date) : null, periodPaid: Number(record.period_paid), periodInterestPaid: Number(record.period_interest_paid), periodInterestAllocated: Number(record.period_interest_allocated), periodPrincipalPaid: Number(record.period_principal_paid), latestPeriodPaymentDate: record.latest_period_payment_date ? String(record.latest_period_payment_date) : null, latestInterestPaymentDate: record.latest_interest_payment_date ? String(record.latest_interest_payment_date) : null, periodUnallocatedInterest: Number(record.period_unallocated_interest), periodOpeningPrincipal: Number(record.period_opening_principal), periodClosingPrincipal: Number(record.period_closing_principal), periodTopups: Number(record.period_topups), periodTopupInterest: Number(record.period_topup_interest), totalTopups: Number(record.total_topups), topupHistory, status: loanStatus(String(record.status), String(record.next_payment_date), record.interest_due_since ? String(record.interest_due_since) : null),
   };
 }
 
@@ -185,6 +186,11 @@ export default function Home() {
     const interestStillOwed = owedNow > 0 ? owedNow : earlyRemainder;
     const dueThisMonth = firstDueDate <= periodDueDate && periodDueDate <= reportDate;
     const hasOlderOverdueInterest = Boolean(loan.interestDueSince && loan.interestDueSince.slice(0, 10) < periodDueDate);
+    const previousMonth = shiftMonth(selectedMonth, -1);
+    const previousDueDate = dueDateInMonth(previousMonth, loan.paymentDay);
+    const previousInstallmentWasDue = firstDueDate <= previousDueDate && previousDueDate <= reportDate;
+    const previousMonthMissing = previousInstallmentWasDue && loan.previousPeriodAppliedPaid <= 0;
+    const previousMonthNotice = previousMonthMissing ? loan.previousPeriodPaid > 0 ? "review" as const : "missing" as const : null;
     const installmentPrincipal = newInPeriod ? loan.principal : loan.periodOpeningPrincipal;
     const expectedInstallmentInterest = Math.round((installmentPrincipal * loan.rate / 100 + loan.periodTopupInterest) * 100) / 100;
     const installmentPaid = loan.rate > 0 ? loan.periodInterestAllocated : loan.periodPaid;
@@ -193,7 +199,7 @@ export default function Home() {
       : expectedInstallmentInterest <= 0 && loan.periodPaid > 0 ? "Paid this month"
       : installmentPaid > 0 ? "Partly paid"
       : dueThisMonth || hasOlderOverdueInterest ? "Unpaid" : "Not due yet";
-    return { ...loan, monthlyStatus, periodDueDate, newInPeriod, installmentInterest: expectedInstallmentInterest, interestStillOwed, interestOwedNow: owedNow > 0, unpaidMonths: selectedMonth === localMonth() ? unpaidInterestMonths(loan, reportDate) : 0 };
+    return { ...loan, monthlyStatus, periodDueDate, newInPeriod, installmentInterest: expectedInstallmentInterest, interestStillOwed, interestOwedNow: owedNow > 0, unpaidMonths: selectedMonth === localMonth() ? unpaidInterestMonths(loan, reportDate) : 0, previousMonthNotice };
   });
   const statuses = {
     paid: monthlyLoans.filter((loan) => loan.monthlyStatus === "Paid this month").length,
@@ -448,7 +454,7 @@ export default function Home() {
           return <article className="portfolio-row" key={loan.id}>
             <div className="portfolio-borrower"><div className={`avatar ${loan.color}`}>{loan.initials}</div><div><strong>{loan.borrower}</strong><small>KJ-{String(loan.loanNumber).padStart(4, "0")} · {loan.management}</small><small>{t("Borrowed on {date}", { date: readableDate(loan.start) })}</small></div></div>
             <div className="portfolio-balance" data-label={t("Closing balance")}><strong>{money(loan.periodClosingPrincipal)}</strong><small>{t("{principal} principal · {interest} interest", { principal: compactMoney(loan.periodClosingPrincipal), interest: compactMoney(principalInterest) })}</small><small>{t("{rate}% / month", { rate: loan.rate })}</small></div>
-            <div className="portfolio-status" data-label={t("Status")}><span className={`status-pill ${statusClass}`}>{loan.monthlyStatus === "Paid this month" ? t("Paid for {month}", { month: selectedMonthLabel }) : t(loan.monthlyStatus)}</span><small>{statusDetail}</small>{loan.unpaidMonths >= 2 && <small className="unpaid-months">{t("Unpaid {months} months", { months: loan.unpaidMonths })}</small>}</div>
+            <div className="portfolio-status" data-label={t("Status")}><span className={`status-pill ${statusClass}`}>{loan.monthlyStatus === "Paid this month" ? t("Paid for {month}", { month: selectedMonthLabel }) : t(loan.monthlyStatus)}</span><small>{statusDetail}</small>{loan.unpaidMonths >= 2 && <small className="unpaid-months">{t("Unpaid {months} months", { months: loan.unpaidMonths })}</small>}{loan.previousMonthNotice && <small className="unpaid-months">{t(loan.previousMonthNotice === "missing" ? "No payment recorded for {month}" : "Check payment month for {month}", { month: readableMonth(`${shiftMonth(selectedMonth, -1)}-01`, locale) })}</small>}</div>
             <div className="portfolio-month-payment" data-label={t("Next payment")}>{nextDue ? <>
               <div className={`interest-breakdown${nextDue.overdue > 0 ? " interest-overdue" : ""}`}><small>{t("Interest overdue")}</small><strong>{money(nextDue.overdue)}</strong><small>{t(nextDue.overdue > 0 ? "Due now" : "Nothing overdue")}</small></div>
               <div className="interest-breakdown"><small>{t("Upcoming interest")}</small><strong>{money(Math.max(0, Math.round((nextDue.amount - nextDue.overdue) * 100) / 100))}</strong><small>{loan.rate > 0 ? t("Due {date}", { date: displayDate(nextDue.date) }) : t("Interest-free")}</small></div>

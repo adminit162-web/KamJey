@@ -18,6 +18,8 @@ const km: Record<string, string> = {
   "Interest due month saved.": "បានរក្សាទុកខែដែលការប្រាក់ដល់កំណត់។",
   "Payment date records when money was received; interest due month identifies the installment due that month.": "ថ្ងៃទូទាត់ជាថ្ងៃដែលបានទទួលប្រាក់។ ខែការប្រាក់ដល់កំណត់បញ្ជាក់ពីវគ្គការប្រាក់ដែលត្រូវបង់ក្នុងខែនោះ។",
   "Payment date is when money was received; payment month identifies the installment this payment covers.": "ថ្ងៃទទួលប្រាក់ជាថ្ងៃដែលបានទទួលប្រាក់។ ខែទូទាត់បញ្ជាក់ពីវគ្គដែលការទូទាត់នេះសម្រាប់។",
+  "No payment recorded for {month}": "មិនមានកំណត់ត្រាការទូទាត់សម្រាប់ខែ {month}",
+  "Check payment month for {month}": "សូមពិនិត្យខែទូទាត់សម្រាប់ {month}",
   "View principal payments": "មើលការទូទាត់ប្រាក់ដើម",
   "View interest payments": "មើលការទូទាត់ការប្រាក់",
   "Payments with principal collected": "ចំនួនការទូទាត់ប្រាក់ដើម",
