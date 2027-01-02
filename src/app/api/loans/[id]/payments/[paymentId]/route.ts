@@ -92,7 +92,7 @@ export async function PATCH(request: NextRequest, context: Context) {
       const topups = await transaction`select amount, partial_interest, topped_up_at::text as topped_up_at, created_at::text as created_at from loan_topups where loan_id = ${id}::uuid order by topped_up_at, created_at` as TopupRow[];
       // Month labels can be corrected on any payment without changing loan balances.
       if (amount === cents(Number(payment.amount)) && paidAt === payment.paid_at.slice(0, 10)) {
-        const [record] = await transaction`update payments set interest_month = ${Number(payment.interest_amount) > 0 ? `${interestMonth}-01` : null}::date, method = ${method}, note = ${note} where id = ${paymentId}::uuid returning id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note`;
+        const [record] = await transaction`update payments set interest_month = ${`${interestMonth}-01`}::date, method = ${method}, note = ${note} where id = ${paymentId}::uuid returning id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note`;
         return record;
       }
       const latest = [...payments].sort((left, right) => right.paid_at.localeCompare(left.paid_at) || right.created_at.localeCompare(left.created_at))[0];
@@ -115,7 +115,7 @@ export async function PATCH(request: NextRequest, context: Context) {
       const oneMonthInterest = cents(beforeState.currentPrincipal * Number(loan.monthly_interest_rate) / 100);
       if (split.interest > oneMonthInterest + 0.005) throw new Error("Record one month's interest at a time.");
 
-      const [record] = await transaction`update payments set early_interest_amount = ${split.earlyInterest}, early_interest_due_date = ${split.earlyInterest > 0 ? beforeState.nextPaymentDate : null}::date, interest_adjustment_delta = ${split.adjustmentDelta}, amount = ${amount}, interest_amount = ${split.interest}, principal_amount = ${split.principalAmount}, paid_at = ${paidAt}, interest_month = ${split.interest > 0 ? `${interestMonth}-01` : null}::date, method = ${method}, note = ${note} where id = ${paymentId}::uuid returning id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note`;
+      const [record] = await transaction`update payments set early_interest_amount = ${split.earlyInterest}, early_interest_due_date = ${split.earlyInterest > 0 ? beforeState.nextPaymentDate : null}::date, interest_adjustment_delta = ${split.adjustmentDelta}, amount = ${amount}, interest_amount = ${split.interest}, principal_amount = ${split.principalAmount}, paid_at = ${paidAt}, interest_month = ${`${interestMonth}-01`}::date, method = ${method}, note = ${note} where id = ${paymentId}::uuid returning id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note`;
 
       const rebuilt = rebuildLoanLedger({
         principal: Number(loan.principal), rate: Number(loan.monthly_interest_rate), startDate: String(loan.start_date),

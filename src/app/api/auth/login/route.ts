@@ -17,13 +17,15 @@ async function matchesBootstrapPassword(password: string) {
 }
 
 async function bootstrapAdmin(username: string, password: string) {
-  if (username !== "admin" || !await matchesBootstrapPassword(password)) return null;
+  const bootstrapUsername = (process.env.ADMIN_USERNAME || "admin").trim().toLowerCase();
+  if (username !== bootstrapUsername || !await matchesBootstrapPassword(password)) return null;
   const sql = db();
   const [{ count }] = await sql<{ count: number }[]>`select count(*)::int as count from users`;
   if (count !== 0) return null;
   const passwordHash = await bcrypt.hash(password, 12);
-  await sql`insert into users (username, full_name, password_hash, role) values ('admin', 'KamJey Admin', ${passwordHash}, 'admin') on conflict do nothing`;
-  const [created] = await sql<DbUser[]>`select id, username, full_name, password_hash, role, active from users where lower(username) = 'admin' limit 1`;
+  const fullName = bootstrapUsername === "admin" ? "KamJey Admin" : bootstrapUsername;
+  await sql`insert into users (username, full_name, password_hash, role) values (${bootstrapUsername}, ${fullName}, ${passwordHash}, 'admin') on conflict do nothing`;
+  const [created] = await sql<DbUser[]>`select id, username, full_name, password_hash, role, active from users where lower(username) = ${bootstrapUsername} limit 1`;
   return created ?? null;
 }
 

@@ -32,15 +32,15 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       if (!loan) throw new Error("Loan not found.");
       const interestDueDate = loan.due_since || loan.next_date;
       const expectedInterestMonth = String(interestDueDate).slice(0, 7);
-      if (interestMonth !== expectedInterestMonth) throw new Error(`Apply interest to the oldest unpaid month: ${expectedInterestMonth}.`);
       const upcoming = Math.max(0, Math.round((Number(loan.current_principal) * Number(loan.monthly_interest_rate) / 100 + Number(loan.next_interest_adjustment)) * 100) / 100);
       if (adjusted && body.interestDueDate !== loan.next_date) throw new Error("Interest date changed. Please reopen the payment form.");
       const split = allocatePayment(amount, Number(loan.current_principal), Number(loan.accrued_interest), upcoming, Number(loan.monthly_interest_rate), adjusted ? body.interestAmount : undefined);
+      if (split.interest > 0 && interestMonth !== expectedInterestMonth) throw new Error(`Apply interest to the oldest unpaid month: ${expectedInterestMonth}.`);
       if (split.earlyInterest > 0 && paidAt >= loan.next_date) throw new Error("Interest date changed. Please reopen the payment form.");
       const monthlyInterest = Math.round(Number(loan.current_principal) * Number(loan.monthly_interest_rate)) / 100;
       if (split.interest > monthlyInterest + 0.005) throw new Error("Record one month's interest at a time. The payment amount can also include principal.");
       const dueSince = oldestUnpaidDueDate(split.accruedAfter, monthlyInterest, loan.next_date, Number(loan.payment_day), loan.due_since);
-      const [record] = await transaction`insert into payments (loan_id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note, split_adjusted, early_interest_amount, early_interest_due_date, interest_adjustment_delta) values (${id}, ${amount}, ${split.interest}, ${split.principalAmount}, ${paidAt}, ${split.interest > 0 ? `${interestMonth}-01` : null}::date, ${body.method || null}, ${body.note || null}, ${adjusted}, ${split.earlyInterest}, ${split.earlyInterest > 0 ? loan.next_date : null}, ${split.adjustmentDelta}) returning id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note`;
+      const [record] = await transaction`insert into payments (loan_id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note, split_adjusted, early_interest_amount, early_interest_due_date, interest_adjustment_delta) values (${id}, ${amount}, ${split.interest}, ${split.principalAmount}, ${paidAt}, ${`${interestMonth}-01`}::date, ${body.method || null}, ${body.note || null}, ${adjusted}, ${split.earlyInterest}, ${split.earlyInterest > 0 ? loan.next_date : null}, ${split.adjustmentDelta}) returning id, amount, interest_amount, principal_amount, paid_at, interest_month, method, note`;
       await transaction`update loans set accrued_interest = ${split.accruedAfter}, interest_due_since = ${dueSince}::date, next_interest_adjustment = next_interest_adjustment - ${split.adjustmentDelta}, current_principal = current_principal - ${split.principalAmount}, status = case when current_principal - ${split.principalAmount} = 0 and ${split.accruedAfter}::numeric = 0 then 'paid' else 'active' end where id = ${id}`;
       return record;
     });
